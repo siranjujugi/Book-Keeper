@@ -94,7 +94,8 @@ After deployment, test:
 - Edit metadata and save
 - Change status to Reading/Read
 - Assistant answers a simple question
-- Scan/manual ISBN lookup works
+- Scan a physical book barcode (the long 978/979 EAN-13 barcode) and confirm the ISBN appears before testing metadata lookup
+- Deny camera access and confirm manual ISBN entry still works
 - Insights loads metadata health and duplicate watch
 
 ## Troubleshooting

@@ -113,7 +113,7 @@ npm run functions:deploy
 - Reading status management: unread, reading, completed, loaned
 - Reading log entries when status changes to reading or completed
 - Book deletion with confirmation
-- Camera ISBN scanning and manual ISBN entry
+- Camera scanning for EAN-13 book barcodes and QR codes containing an ISBN, with manual ISBN entry even when camera access is unavailable
 - ISBN lookup through Supabase Edge Function with Google Books and Open Library fallback
 - Bulk ISBN paste/import from scanner apps
 - Manual CSV import scripts for books without ISBNs
