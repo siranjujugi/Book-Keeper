@@ -60,6 +60,8 @@ Supabase Edge Functions need these secrets:
 ```bash
 npx supabase secrets set OPENAI_API_KEY=your-openai-api-key
 npx supabase secrets set GOOGLE_BOOKS_API_KEY=your-google-books-api-key
+npx supabase secrets set BOOK_KEEPER_OWNER_USER_ID=your-supabase-auth-user-uid
+npm run db:push
 npm run functions:deploy
 ```
 

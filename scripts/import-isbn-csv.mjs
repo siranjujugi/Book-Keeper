@@ -240,17 +240,11 @@ async function main() {
 
   const keys = await getProjectKeys(accessToken);
   const serviceRoleKey = keys.find((key) => key.name === 'service_role')?.api_key;
-  const anonKey = keys.find((key) => key.name === 'anon')?.api_key ?? env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (!serviceRoleKey || !anonKey) {
-    throw new Error('Could not resolve Supabase service role or anon key.');
+  if (!serviceRoleKey) {
+    throw new Error('Could not resolve the Supabase service role key.');
   }
 
   const admin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-
-  const lookupClient = createClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false }
   });
 
@@ -269,7 +263,7 @@ async function main() {
     process.stdout.write(`\rImporting ${index + 1}/${parsed.candidates.length}: ${candidate.isbn}`);
 
     try {
-      const metadata = await lookupMetadata(lookupClient, candidate.isbn);
+      const metadata = await lookupMetadata(admin, candidate.isbn);
       const saved = await addBook(admin, ownerId, metadata, {
         status: defaultStatus,
         location_label: defaultLocation

@@ -8,13 +8,13 @@ Connect the repository to Cloudflare and use these settings:
 
 ```text
 Framework preset: None
-Path / Root directory: /
+Root directory: /
 Build command: npm run app:install && npm run app:web:build
-Deploy command: npx wrangler pages deploy expo-app/dist --project-name book-keeper
-Node.js version: 20 or newer
+Build output directory: expo-app/dist
+NODE_VERSION: 22
 ```
 
-The deploy command uploads the generated `expo-app/dist` folder to the Cloudflare Pages project named `book-keeper`.
+Use a **Pages project with Git integration**, which publishes the output folder automatically. The Workers build settings that require a deploy command are not for this setup. `app:install` uses the checked-in Expo lockfile so the Pages build uses the reviewed dependencies.
 
 Set these Cloudflare build variables:
 
@@ -62,6 +62,8 @@ bookkeeper://auth/callback
 
 If you add a custom domain later, add both the root URL and `/auth/callback` for that custom domain too.
 
+For this personal deployment, confirm your existing GitHub account appears under **Authentication > Users**, then turn off **Allow new users to sign up** in hosted Supabase Auth. Existing users can still sign in. Keep redirects scoped to the production domain and any development URLs you actually use.
+
 ## GitHub OAuth App
 
 In GitHub OAuth app settings:
@@ -73,15 +75,19 @@ Authorization callback URL: https://mvcsvnhjuouuavilxkzj.supabase.co/auth/v1/cal
 
 The callback URL stays pointed at Supabase because Supabase handles the OAuth exchange.
 
-## Supabase Edge Function Secrets
+## Supabase Release Order
 
-Confirm these are set in Supabase:
+Copy your existing account's **User UID** from **Authentication > Users** (not the GitHub user ID or Supabase project ID). Set `BOOK_KEEPER_OWNER_USER_ID` in **Edge Functions > Secrets**, alongside the existing `OPENAI_API_KEY` and `GOOGLE_BOOKS_API_KEY`. The owner ID is required: the functions deny requests if it is missing. Do not add it or server credentials to `EXPO_PUBLIC_*` variables.
+
+Run these commands from the repository root using your linked Supabase project. Push the migration **before** deploying the new functions, since they deny requests if the quota check is unavailable:
 
 ```bash
-supabase secrets set OPENAI_API_KEY=your-openai-api-key
-supabase secrets set GOOGLE_BOOKS_API_KEY=your-google-books-api-key
+npm run db:link
+npm run db:push
 npm run functions:deploy
 ```
+
+The daily limits are 30 Ask AI requests, 30 enrichment requests, and 1,000 ISBN lookups, resetting at midnight UTC. The browser bulk import and trusted command-line importer share the ISBN budget. Deploy Cloudflare Pages after the Supabase smoke test (the existing app can call the updated functions while signed in as the configured owner).
 
 ## Smoke Test
 
@@ -94,7 +100,10 @@ After deployment, test:
 - Edit metadata and save
 - Change status to Reading/Read
 - Assistant answers a simple question
-- Scan/manual ISBN lookup works
+- Assistant answers a follow-up in the same conversation
+- Scan a physical book barcode (the long 978/979 EAN-13 barcode) and confirm the ISBN appears before testing metadata lookup
+- Deny camera access and confirm manual ISBN entry still works
+- A signed-out test session cannot read books or call the paid services. Run any two-account authorization checks in a test project.
 - Insights loads metadata health and duplicate watch
 
 ## Troubleshooting

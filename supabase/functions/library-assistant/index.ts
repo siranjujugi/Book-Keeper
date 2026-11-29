@@ -1,83 +1,62 @@
 import OpenAI from 'npm:openai@4.104.0';
+import { isRecord, json, protectedEndpoint, RequestError } from '../_shared/protected-endpoint.ts';
 
-type LibraryBook = {
-  title: string;
-  subtitle?: string | null;
-  authors?: string[];
-  status?: string | null;
-  language?: string | null;
-  publisher?: string | null;
-  published_year?: number | null;
-  page_count?: number | null;
-  location_label?: string | null;
-  tags?: string[];
-  rating?: number | null;
-  isbn_13?: string | null;
-};
+function text(value: unknown, max = 256) {
+  return typeof value === 'string' ? value.trim().slice(0, max) || null : null;
+}
 
-type AssistantRequest = {
-  question?: string;
-  books?: LibraryBook[];
-  history?: {
-    role?: 'user' | 'assistant';
-    content?: string;
-  }[];
-};
+function number(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
-};
+function names(values: unknown) {
+  return Array.isArray(values) ? values.slice(0, 20).map((value) => text(value, 120)).filter(Boolean) : [];
+}
 
-function compactBook(book: LibraryBook) {
+function compactBook(book: Record<string, unknown>) {
   return {
-    title: book.title,
-    subtitle: book.subtitle ?? null,
-    authors: book.authors ?? [],
-    status: book.status ?? null,
-    language: book.language ?? null,
-    publisher: book.publisher ?? null,
-    published_year: book.published_year ?? null,
-    page_count: book.page_count ?? null,
-    location_label: book.location_label ?? null,
-    tags: book.tags ?? [],
-    rating: book.rating ?? null,
-    isbn_13: book.isbn_13 ?? null
+    title: text(book.title, 512),
+    subtitle: text(book.subtitle),
+    authors: names(book.authors),
+    status: text(book.status, 32),
+    language: text(book.language, 32),
+    publisher: text(book.publisher),
+    published_year: number(book.published_year),
+    page_count: number(book.page_count),
+    location_label: text(book.location_label),
+    tags: names(book.tags),
+    rating: number(book.rating),
+    isbn_13: text(book.isbn_13, 32)
   };
 }
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+function parseRequest(input: unknown) {
+  const question = isRecord(input) && typeof input.question === 'string' ? input.question.trim() : '';
+  if (!isRecord(input) || !question || question.length > 4000) {
+    throw new RequestError(400, 'Enter a question between 1 and 4,000 characters.');
   }
 
-  try {
+  const books = (Array.isArray(input.books) ? input.books : [])
+    .slice(0, 500).filter(isRecord).map(compactBook).filter((book) => book.title);
+  const history = (Array.isArray(input.history) ? input.history : [])
+    .slice(-10).filter(isRecord)
+    .map(({ role, content }) => ({ role, content: text(content, 2000) }))
+    .filter((item) => (item.role === 'user' || item.role === 'assistant') && item.content);
+  return { question, books, history };
+}
+
+export const handler = protectedEndpoint('library-assistant', 512 * 1024, parseRequest,
+  async ({ question, books, history }) => {
     const apiKey = Deno.env.get('OPENAI_API_KEY');
     if (!apiKey) {
-      return Response.json(
-        { error: 'OPENAI_API_KEY is not configured in Supabase secrets.' },
-        { status: 500, headers: corsHeaders }
-      );
+      throw new RequestError(503, 'The assistant is not configured.');
     }
 
-    const input = (await req.json()) as AssistantRequest;
-    const question = input.question?.trim();
-    const books = (input.books ?? []).filter((book) => book.title).slice(0, 500).map(compactBook);
-    const history = (input.history ?? [])
-      .filter((item) => (item.role === 'user' || item.role === 'assistant') && item.content?.trim())
-      .slice(-10)
-      .map((item) => ({
-        role: item.role,
-        content: item.content!.trim().slice(0, 2000)
-      }));
-
-    if (!question) {
-      return Response.json({ error: 'Question is required.' }, { status: 400, headers: corsHeaders });
-    }
-
-    const openai = new OpenAI({ apiKey });
+    const openai = new OpenAI({ apiKey, timeout: 25000, maxRetries: 0 });
     const response = await openai.responses.create({
       model: 'gpt-4.1-mini',
+      store: false,
+      max_output_tokens: 1400,
       instructions: [
         'You are a personal library assistant.',
         'Answer only from the provided library JSON.',
@@ -98,11 +77,9 @@ Deno.serve(async (req) => {
       ]
     });
 
-    return Response.json({ answer: response.output_text }, { headers: corsHeaders });
-  } catch (error) {
-    return Response.json(
-      { error: error instanceof Error ? error.message : 'Unknown assistant error.' },
-      { status: 500, headers: corsHeaders }
-    );
+    if (!response.output_text?.trim()) throw new RequestError(502, 'No answer was returned. Try again.');
+    return json({ answer: response.output_text });
   }
-});
+);
+
+Deno.serve(handler);

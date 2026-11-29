@@ -1,29 +1,28 @@
 import OpenAI from 'npm:openai@4.104.0';
+import { isRecord, json, protectedEndpoint, RequestError } from '../_shared/protected-endpoint.ts';
 
-type EnrichmentInput = {
-  isbn?: string;
-  title?: string;
-  author?: string;
-  description?: string;
-  imageUrl?: string;
-};
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
-};
-
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+function parseRequest(input: unknown) {
+  if (!isRecord(input)) throw new RequestError(400, 'Send book details as a JSON object.');
+  const fields = ['isbn', 'title', 'author', 'description', 'imageUrl'] as const;
+  const details: Partial<Record<typeof fields[number], string>> = {};
+  for (const field of fields) {
+    const value = input[field];
+    if (typeof value === 'string' && value.trim()) details[field] = value.trim().slice(0, 4000);
   }
+  if (!Object.keys(details).length) throw new RequestError(400, 'Enter book details to enrich.');
+  return details;
+}
 
-  try {
-    const input = (await req.json()) as EnrichmentInput;
-    const openai = new OpenAI({ apiKey: Deno.env.get('OPENAI_API_KEY') });
+export const handler = protectedEndpoint('ai-book-enrichment', 32 * 1024, parseRequest,
+  async (input) => {
+    const apiKey = Deno.env.get('OPENAI_API_KEY');
+    if (!apiKey) throw new RequestError(503, 'Book enrichment is not configured.');
+    const openai = new OpenAI({ apiKey, timeout: 25000, maxRetries: 0 });
 
     const response = await openai.responses.create({
       model: 'gpt-4.1-mini',
+      store: false,
+      max_output_tokens: 2400,
       input: [
         {
           role: 'system',
@@ -62,8 +61,11 @@ Deno.serve(async (req) => {
       }
     });
 
-    return Response.json({ result: response.output_text }, { headers: corsHeaders });
-  } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : 'Unknown error' }, { status: 500, headers: corsHeaders });
+    if (response.status === 'incomplete' || !response.output_text?.trim()) {
+      throw new RequestError(502, 'No complete enrichment result was returned. Try fewer details.');
+    }
+    return json({ result: response.output_text });
   }
-});
+);
+
+Deno.serve(handler);

@@ -1,3 +1,5 @@
+import { isRecord, json, protectedEndpoint, RequestError } from '../_shared/protected-endpoint.ts';
+
 type GoogleIndustryIdentifier = {
   type: string;
   identifier: string;
@@ -33,15 +35,6 @@ type OpenLibraryEdition = {
   isbn_13?: string[];
 };
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
-};
-
-function json(body: unknown, status = 200) {
-  return Response.json(body, { status, headers: corsHeaders });
-}
-
 function cleanIsbn(value: string) {
   return value.replace(/[^0-9Xx]/g, '').toUpperCase();
 }
@@ -63,7 +56,8 @@ function normalizeImageUrl(url?: string) {
 
 async function lookupOpenLibrary(cleaned: string) {
   const response = await fetch(`https://openlibrary.org/isbn/${cleaned}.json`, {
-    headers: { accept: 'application/json' }
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(8000)
   });
 
   if (!response.ok) {
@@ -71,12 +65,14 @@ async function lookupOpenLibrary(cleaned: string) {
   }
 
   const edition = await response.json() as OpenLibraryEdition;
-  const authorKeys = edition.authors?.map((author) => author.key).filter(Boolean).slice(0, 6) ?? [];
+  const authorKeys = edition.authors?.map((author) => author.key)
+    .filter((key) => /^\/authors\/OL\d+A$/.test(key)).slice(0, 6) ?? [];
   const authors = await Promise.all(
     authorKeys.map(async (key) => {
       try {
         const authorResponse = await fetch(`https://openlibrary.org${key}.json`, {
-          headers: { accept: 'application/json' }
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(8000)
         });
         if (!authorResponse.ok) return null;
         const author = await authorResponse.json();
@@ -109,23 +105,16 @@ async function lookupOpenLibrary(cleaned: string) {
   };
 }
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+function parseRequest(input: unknown) {
+  const cleaned = isRecord(input) && typeof input.isbn === 'string' ? cleanIsbn(input.isbn) : '';
+  if (!/^(?:\d{9}[\dX]|97[89]\d{10})$/.test(cleaned)) {
+    throw new RequestError(400, 'A valid ISBN-10 or ISBN-13 is required.');
   }
+  return cleaned;
+}
 
-  if (req.method !== 'POST') {
-    return json({ error: 'Method not allowed' }, 405);
-  }
-
-  try {
-    const { isbn } = await req.json();
-    const cleaned = cleanIsbn(String(isbn ?? ''));
-
-    if (cleaned.length !== 10 && cleaned.length !== 13) {
-      return json({ error: 'A valid ISBN-10 or ISBN-13 is required.' }, 400);
-    }
-
+export const handler = protectedEndpoint('isbn-lookup', 1024, parseRequest,
+  async (cleaned) => {
     const apiKey = Deno.env.get('GOOGLE_BOOKS_API_KEY');
     const url = new URL('https://www.googleapis.com/books/v1/volumes');
     url.searchParams.set('q', `isbn:${cleaned}`);
@@ -135,16 +124,17 @@ Deno.serve(async (req) => {
       url.searchParams.set('key', apiKey);
     }
 
-    const response = await fetch(url);
-    const payload = await response.json();
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: 'error' });
 
     if (!response.ok) {
-      return json({
-        error: payload?.error?.message ?? 'Google Books lookup failed.',
-        providerStatus: response.status
-      }, response.status);
+      if (response.status === 429 || response.status === 403) {
+        const fallback = await lookupOpenLibrary(cleaned);
+        if (fallback) return json(fallback);
+      }
+      return json({ error: 'The book lookup provider is unavailable. Try again later.' }, 502);
     }
 
+    const payload = await response.json();
     const volume = payload.items?.[0]?.volumeInfo as GoogleVolumeInfo | undefined;
 
     if (!volume) {
@@ -169,7 +159,7 @@ Deno.serve(async (req) => {
       cover_url: normalizeImageUrl(volume.imageLinks?.thumbnail ?? volume.imageLinks?.smallThumbnail),
       tags: volume.categories ?? []
     });
-  } catch (error) {
-    return json({ error: error instanceof Error ? error.message : 'Unknown error' }, 500);
   }
-});
+);
+
+Deno.serve(handler);
