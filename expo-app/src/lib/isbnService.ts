@@ -1,5 +1,6 @@
 import { BookMetadata } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
+import { functionErrorMessage } from '@/lib/functionError';
 
 export async function fetchBookMetadataByIsbn(isbn: string): Promise<BookMetadata> {
   const cleaned = isbn.replace(/[^0-9Xx]/g, '').toUpperCase();
@@ -9,7 +10,7 @@ export async function fetchBookMetadataByIsbn(isbn: string): Promise<BookMetadat
   });
 
   if (error) {
-    throw new Error(error.message || 'Book lookup failed. Try again or enter details manually.');
+    throw new Error(functionErrorMessage(error, 'Book lookup failed. Try again or enter details manually.'));
   }
 
   if (!data) {

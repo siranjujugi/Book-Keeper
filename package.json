@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "app:install": "npm install --prefix expo-app",
+    "app:install": "npm ci --prefix expo-app",
     "app:web": "npm run web --prefix expo-app",
     "app:web:build": "node scripts/check-expo-public-env.mjs && npm run web:build --prefix expo-app && node scripts/copy-cloudflare-pages-files.mjs",
     "app:typecheck": "npm run typecheck --prefix expo-app",

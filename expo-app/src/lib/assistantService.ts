@@ -1,5 +1,6 @@
 import { supabase, supabaseReady } from '@/lib/supabase';
 import { Book } from '@/lib/types';
+import { functionErrorMessage } from '@/lib/functionError';
 
 export type AssistantChatMessage = {
   role: 'user' | 'assistant';
@@ -38,7 +39,7 @@ export async function askLibraryAssistant(question: string, books: Book[], histo
   });
 
   if (error) {
-    throw new Error(error.message || 'Assistant request failed.');
+    throw new Error(functionErrorMessage(error, 'Assistant request failed. Try again.'));
   }
 
   if (data?.error) {

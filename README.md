@@ -90,6 +90,8 @@ npm run db:link
 npm run db:push
 ```
 
+Set `BOOK_KEEPER_OWNER_USER_ID` in Supabase Edge Function secrets to your existing Auth user's UUID before deploying. See the [release order](docs/cloudflare-deployment.md#supabase-release-order) for provider secrets and hosted signup settings.
+
 Deploy Edge Functions:
 
 ```bash
@@ -169,6 +171,8 @@ The build script copies Cloudflare `_redirects` and `_headers` into `expo-app/di
 ```bash
 npm run app:typecheck
 npm run app:web:build
+node --experimental-strip-types --test expo-app/test/scan-isbn.test.mjs
+deno test --no-lock --node-modules-dir=none --allow-env supabase/functions/tests/protected-functions.test.ts
 ```
 
 ## GitHub OAuth
